@@ -73,18 +73,36 @@ def graph_drawing(generator):
     velocity = [0]
 
     # creating the first plot and frame
-    fig, ax = plt.subplots(1,2,sharex=True)
+    fig, ax = plt.subplots(1,3,sharex=True)
     ax[0].set_title("Altitude vs Time")
     ax[1].yaxis.set_label_position("right")
     ax[1].set_title("Velocity vs Time")
     ax[0].set_ylabel("Altitude (m)")
     ax[1].set_ylabel("Velocity (m/s)")
+    ax[2].axis("off")
     fig.supxlabel("Time (s)")
+
+    hud = ax[2].text(0.02,0.98,"",transform=ax[2].transAxes,verticalalignment="top",bbox=dict(facecolor="white", alpha=0.8))
+    summary_box = ax[2].text(0.02,0.60,"",transform=ax[2].transAxes,verticalalignment="top",bbox=dict(facecolor="white", alpha=0.8))
     graph_alti = ax[0].plot(timeaxis,distance,color = 'g')[0]
     graph_vel = ax[1].plot(timeaxis,velocity,color = 'r')[0]
     ax[1].axhline(0,color='black',linestyle='--',linewidth=1)
     graph_alti.set_picker(5)
     graph_vel.set_picker(5)
+
+    cursor_alt = ax[0].axvline(
+        x=0,
+        color="black",
+        linestyle=":",
+        linewidth=1
+    )
+
+    cursor_vel = ax[1].axvline(
+        x=0,
+        color="black",
+        linestyle=":",
+        linewidth=1
+    )
     gen = iter(generator)
 
     # updates the data and graph
@@ -106,12 +124,34 @@ def graph_drawing(generator):
             ax[1].set_xlim(timeaxis[0], max(timeaxis)+1)
             ax[1].set_ylim(min(velocity),max(velocity)+10)
             
-        except StopIteration as e:
-            print("generator closed")
+            current_time = packet["time"]
+            if current_time < phases["BOOST_END"]:
+                phase = "BOOST"
+            elif current_time < phases["APOGEE"]:
+                phase = "COAST"
+            elif current_time < phases["LANDING"]:
+                phase = "DESCENT"
+            else:
+                phase = "LANDED"
+            hud.set_text(
+                "MISSION STATUS\n\n"
+                f"Phase: {phase}\n\n"
+                f"Packet ID: {packet['packet']}\n"
+                f"Time: {packet['time']} s\n"
+                f"Altitude: {packet['altitude']} m\n"
+                f"Velocity: {packet['velocity']} m/s"
+            )
+        except StopIteration:
+            print("telemetry stream ended")
+            summary_box.set_text(
+                "MISSION SUMMARY\n\n"
+                + mission_summary(packets, phases)
+                + "\n\nTelemetry stream ended."
+            )
             anim.event_source.stop()
     anim = FuncAnimation(fig, update, frames = None,interval=500)  
     phases = detect_flight_phases(packets)
-    for axisselect in ax:
+    for axisselect in ax[:2]:
         axisselect.axvspan(
             phases["BOOST_START"],
             phases["BOOST_END"],
@@ -133,39 +173,78 @@ def graph_drawing(generator):
             alpha=0.3,
             label="DESCENT"
         )
+        axisselect.axvline(
+            phases["APOGEE"],
+            color="gold",
+            linestyle="--",
+            linewidth=2,
+            label="APOGEE"
+        )
         axisselect.legend()
-    return fig,ax,anim,graph_alti,graph_vel
+    return fig,ax,anim,graph_alti,graph_vel,cursor_alt,cursor_vel,hud,summary_box
+
 packets = list(time_defined_log_run(35))
-fig,ax,anim,grapha,graphv = graph_drawing(packets)
+fig,ax,anim,grapha,graphv,cursor_alt,cursor_vel,hud,summary_box = graph_drawing(packets)
+
 
 def enable_interaction(fig,ax,packets,grapha,graphv):
-    ann = None
+    ann = ax[0].annotate("",xy=(0,0),arrowprops=dict(facecolor='black', shrink=0.05))
+    ann.set_visible(False)
     def pick_event(event):
         nonlocal ann
+        timex = event.xdata
+        try:
+            closest_time_packet = min(packets,key=lambda p:abs(p["time"]-timex))
+        except TypeError:
+            return
         if event.inaxes and grapha.contains(event)[0]:
-            timex = event.xdata
-            closest_time_packet = min(packets,key=lambda p:abs(p["time"]-timex))
-            if ann:
-                ann.remove()
+            ann.remove()
             ann = ax[0].annotate(("\n".join(f"{keys}={values}" for keys,values in closest_time_packet.items())),xy=(timex,event.ydata),arrowprops=dict(facecolor='black', shrink=0.05))
-            fig.canvas.draw()
+            ann.set_visible(True)
+
         if event.inaxes and graphv.contains(event)[0]:
-            timex = event.xdata
-            closest_time_packet = min(packets,key=lambda p:abs(p["time"]-timex))
-            if ann:
-                ann.remove()
+            ann.remove()
             ann = ax[1].annotate(("\n".join(f"{keys}={values}" for keys,values in closest_time_packet.items())),xy=(timex,event.ydata),arrowprops=dict(facecolor='black', shrink=0.05))
-            fig.canvas.draw()
-        if not event.inaxes:
-            try:
-                ann.remove()
-                ann = None
-                fig.canvas.draw_idle()
-            except AttributeError:
-                fig.canvas.draw_idle()
+            ann.set_visible(True)
+            
+        if event.inaxes in [ax[0],ax[1]]:
+            cursor_alt.set_xdata([timex])
+            cursor_vel.set_xdata([timex])
+            fig.canvas.draw_idle()
+            hud.set_text(
+                "FLIGHT INSPECTION\n\n"
+                f"Packet ID: {closest_time_packet['packet']}\n"
+                f"Time: {closest_time_packet['time']} s\n"
+                f"Altitude: {closest_time_packet['altitude']} m\n"
+                f"Velocity: {closest_time_packet['velocity']} m/s"
+            )
+        if not grapha.contains(event)[0] and not graphv.contains(event)[0]:
+            ann.set_visible(False)
+            fig.canvas.draw_idle()
     fig.canvas.mpl_connect("motion_notify_event",pick_event)
 
+def mission_summary(packets, phases):
+    max_altitude = max(p["altitude"] for p in packets)
+    max_velocity = max(p["velocity"] for p in packets)
+    flight_duration = packets[-1]["time"]
+    boost_duration = phases["BOOST_END"] - phases["BOOST_START"]
+    coast_duration = phases["APOGEE"] - phases["BOOST_END"]
+    descent_duration = phases["LANDING"] - phases["APOGEE"]
+    return (
+        f"Flight Duration : {flight_duration:.1f} s\n"
+        f"Max Altitude : {max_altitude:.1f} m\n"
+        f"Max Velocity : {max_velocity:.1f} m/s\n"
+        f"Apogee Time : {phases['APOGEE']:.1f} s\n\n"
+        "PHASE BREAKDOWN\n\n"
+        f"Boost Duration : {boost_duration:.1f} s\n"
+        f"Coast Duration : {coast_duration:.1f} s\n"
+        f"Descent Duration : {descent_duration:.1f} s\n\n"
+        "EVENT LOG\n\n"
+        f"T+{phases['BOOST_START']:.1f} Launch\n"
+        f"T+{phases['BOOST_END']:.1f} Burnout\n"
+        f"T+{phases['APOGEE']:.1f} Apogee\n"
+        f"T+{phases['LANDING']:.1f} Landing"
+    )
 
-#graph_drawing(time_defined_log_run(35))
 enable_interaction(fig,ax,packets,grapha,graphv)
 plt.show()

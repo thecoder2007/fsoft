@@ -7,9 +7,9 @@ import matplotlib.pyplot as plt
 
 os.system("cls")
 
-PATH = r"C:\Users\varun\Desktop\flight_software\telemetry_store.jsonl"
+#PATH = r"C:\Users\varun\Desktop\flight_software\telemetry_store.jsonl"
 
-def get_packets():
+def get_packets(PATH=r"C:\Users\varun\Desktop\flight_software\telemetry_store.jsonl"):
     with open(PATH, "r") as f:
         for line in f:
             yield json.loads(line)
@@ -28,6 +28,13 @@ def time_defined_log_run(timestop, timestart=0):
             yield packet
             #time.sleep(standard_log_speed())
     
+def time_defined_log_run_sims(timestop, timestart=0):
+    if timestop < timestart:
+        raise Exception("stop time cannot be lesser than start time")
+    for packet in get_packets(r"C:\Users\varun\Desktop\flight_software\telemetry_store_simulated.jsonl"):
+        if timestart <= packet["time"] <= timestop:
+            yield packet
+            
 def packet_at_time(time):
     for packet in get_packets():
         if packet["time"]==time:
@@ -145,12 +152,12 @@ def graph_drawing(generator):
             print("telemetry stream ended")
             summary_box.set_text(
                 "MISSION SUMMARY\n\n"
-                + mission_summary(packets, phases)
+                + mission_summary(packets_prac, phases)
                 + "\n\nTelemetry stream ended."
             )
-            anim.event_source.stop()
+            #anim.event_source.stop()
     anim = FuncAnimation(fig, update, frames = None,interval=500)  
-    phases = detect_flight_phases(packets)
+    phases = detect_flight_phases(packets_prac)
     for axisselect in ax[:2]:
         axisselect.axvspan(
             phases["BOOST_START"],
@@ -183,9 +190,40 @@ def graph_drawing(generator):
         axisselect.legend()
     return fig,ax,anim,graph_alti,graph_vel,cursor_alt,cursor_vel,hud,summary_box
 
-packets = list(time_defined_log_run(35))
-fig,ax,anim,grapha,graphv,cursor_alt,cursor_vel,hud,summary_box = graph_drawing(packets)
+def analysis_engine(fig,ax,anim,simulated_packets):
+    timeaxis = [0]
+    distance = [0]
+    velocity = [0]
 
+    graph_alti_sims = ax[0].plot(timeaxis,distance,color = 'gray')[0]
+    graph_vel_sims = ax[1].plot(timeaxis,velocity,color = 'gray')[0]
+    gen = iter(simulated_packets)
+    
+    def update(frame):
+        try:
+            packet = next(gen)
+            timeaxis.append(packet["time"])
+            distance.append(packet["altitude"])
+            velocity.append(packet["velocity"])
+
+            graph_alti_sims.set_xdata(timeaxis)
+            graph_alti_sims.set_ydata(distance)
+            graph_vel_sims.set_xdata(timeaxis)
+            graph_vel_sims.set_ydata(velocity)
+            ax[0].set_xlim(timeaxis[0], max(timeaxis)+1)
+            ax[0].set_ylim(distance[0],max(distance)+100)
+            ax[1].set_xlim(timeaxis[0], max(timeaxis)+1)
+            ax[1].set_ylim(min(velocity),max(velocity)+10)
+        except StopIteration:
+            print("simulated telemetry stream ended")
+            anim.event_source.stop()
+    anim = FuncAnimation(fig, update, frames = None,interval=500)
+    return anim
+
+packets_prac = list(time_defined_log_run(40))
+simulated_packets = list(time_defined_log_run_sims(40))
+fig,ax,anim,grapha,graphv,cursor_alt,cursor_vel,hud,summary_box = graph_drawing(packets_prac)
+sim_graphing = analysis_engine(fig,ax,anim,simulated_packets)
 
 def enable_interaction(fig,ax,packets,grapha,graphv):
     ann = ax[0].annotate("",xy=(0,0),arrowprops=dict(facecolor='black', shrink=0.05))
@@ -246,5 +284,6 @@ def mission_summary(packets, phases):
         f"T+{phases['LANDING']:.1f} Landing"
     )
 
-enable_interaction(fig,ax,packets,grapha,graphv)
+
+#enable_interaction(fig,ax,packets,grapha,graphv)
 plt.show()

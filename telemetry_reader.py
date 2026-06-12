@@ -7,7 +7,6 @@ import matplotlib.pyplot as plt
 
 os.system("cls")
 
-#PATH = r"C:\Users\varun\Desktop\flight_software\telemetry_store.jsonl"
 
 def get_packets(PATH=r"C:\Users\varun\Desktop\flight_software\telemetry_store.jsonl"):
     with open(PATH, "r") as f:
@@ -71,9 +70,10 @@ def detect_flight_phases(packets):
 
     return phases
 
+type = "other"
 #graphing animation code
 
-def graph_drawing(generator):
+def graph_drawing(generator,comparison=False):
     # initial data
     timeaxis = [0]
     distance = [0]
@@ -150,12 +150,18 @@ def graph_drawing(generator):
             )
         except StopIteration:
             print("telemetry stream ended")
-            summary_box.set_text(
-                "MISSION SUMMARY\n\n"
-                + mission_summary(packets_prac, phases)
-                + "\n\nTelemetry stream ended."
-            )
-            #anim.event_source.stop()
+            if not comparison:
+                summary_box.set_text(
+                    "MISSION SUMMARY\n\n"
+                    + mission_summary(packets_prac, phases)
+                    + "\n\nTelemetry stream ended."
+                )
+            else:
+                    summary_box.set_text(
+                    analysis_engine(packets_prac,simulated_packets)[0]
+                    + "\n\nTelemetry stream ended."
+                )
+            anim.event_source.stop()
     anim = FuncAnimation(fig, update, frames = None,interval=500)  
     phases = detect_flight_phases(packets_prac)
     for axisselect in ax[:2]:
@@ -190,13 +196,15 @@ def graph_drawing(generator):
         axisselect.legend()
     return fig,ax,anim,graph_alti,graph_vel,cursor_alt,cursor_vel,hud,summary_box
 
-def analysis_engine(fig,ax,anim,simulated_packets):
+def simulated_graphing(fig,ax,anim,simulated_packets):
     timeaxis = [0]
     distance = [0]
     velocity = [0]
 
-    graph_alti_sims = ax[0].plot(timeaxis,distance,color = 'gray')[0]
-    graph_vel_sims = ax[1].plot(timeaxis,velocity,color = 'gray')[0]
+    graph_alti_sims = ax[0].plot(timeaxis,distance,color = 'gray',label="Simulated Altitude")[0]
+    graph_vel_sims = ax[1].plot(timeaxis,velocity,color = 'gray',label="Simulated Velocity")[0]
+    ax[0].legend()
+    ax[1].legend()
     gen = iter(simulated_packets)
     
     def update(frame):
@@ -218,12 +226,10 @@ def analysis_engine(fig,ax,anim,simulated_packets):
             print("simulated telemetry stream ended")
             anim.event_source.stop()
     anim = FuncAnimation(fig, update, frames = None,interval=500)
-    return anim
+    return anim,graph_alti_sims,graph_vel_sims
 
 packets_prac = list(time_defined_log_run(40))
 simulated_packets = list(time_defined_log_run_sims(40))
-fig,ax,anim,grapha,graphv,cursor_alt,cursor_vel,hud,summary_box = graph_drawing(packets_prac)
-sim_graphing = analysis_engine(fig,ax,anim,simulated_packets)
 
 def enable_interaction(fig,ax,packets,grapha,graphv):
     ann = ax[0].annotate("",xy=(0,0),arrowprops=dict(facecolor='black', shrink=0.05))
@@ -261,6 +267,33 @@ def enable_interaction(fig,ax,packets,grapha,graphv):
             fig.canvas.draw_idle()
     fig.canvas.mpl_connect("motion_notify_event",pick_event)
 
+def analysis_engine(practical_packets,simulated_packets):
+    error_alti = [abs(p["altitude"]-s["altitude"]) for p,s in zip(practical_packets,simulated_packets)]
+    error_vel = [abs(p["velocity"]-s["velocity"]) for p,s in zip(practical_packets,simulated_packets)]
+    #for mission analysis stuff required
+    max_practical_altitude = max(p["altitude"] for p in practical_packets)
+    max_simulated_altitude = max(s["altitude"] for s in simulated_packets)
+    return(
+        "MISSION ANALYSIS\n\n"
+        f"Max altitude: {max(error_alti):.1f} m\n"
+        f"Expectecd: {max_practical_altitude:.2f}\n"
+        f"Simulated: {max_simulated_altitude:.2f}\n"
+        f"Error: {max_practical_altitude - max_simulated_altitude:.2f} m\n\n"
+        "Max velcoity: \n"
+        f"Expected: {max(p['velocity'] for p in practical_packets):.2f} m/s\n"
+        f"Simulated: {max(s['velocity'] for s in simulated_packets):.2f} m/s\n"
+        f"Error: {max(p['velocity'] for p in practical_packets) - max(s['velocity'] for s in simulated_packets):.2f} m/s\n\n"
+        "Apogee time:\n"
+        f"Expected: {detect_flight_phases(practical_packets)['APOGEE']:.2f} s\n"
+        f"Simulated: {detect_flight_phases(simulated_packets)['APOGEE']:.2f} s\n"
+        f"Error: {detect_flight_phases(practical_packets)['APOGEE'] - detect_flight_phases(simulated_packets)['APOGEE']:.2f} s\n\n"
+        "Flight duration:\n"
+        f"Expected: {practical_packets[-1]['time']:.2f} s\n"
+        f"Simulated: {simulated_packets[-1]['time']:.2f} s\n"
+        f"Error: {practical_packets[-1]['time'] - simulated_packets[-1]['time']:.2f} s",
+        error_alti,error_vel    
+    )
+    
 def mission_summary(packets, phases):
     max_altitude = max(p["altitude"] for p in packets)
     max_velocity = max(p["velocity"] for p in packets)
@@ -284,6 +317,13 @@ def mission_summary(packets, phases):
         f"T+{phases['LANDING']:.1f} Landing"
     )
 
+if type != "comparison":
+    fig,ax,anim,grapha,graphv,cursor_alt,cursor_vel,hud,summary_box = graph_drawing(packets_prac)
+    enable_interaction(fig,ax,packets_prac,grapha,graphv)
+else:
+    fig,ax,anim,grapha,graphv,cursor_alt,cursor_vel,hud,summary_box = graph_drawing(packets_prac, comparison=True)
+    sim_graphing,graph_alti_sims,graph_vel_sims = simulated_graphing(fig,ax,anim,simulated_packets)
+    enable_interaction(fig,ax,simulated_packets,graph_alti_sims,graph_vel_sims)
 
-#enable_interaction(fig,ax,packets,grapha,graphv)
+
 plt.show()

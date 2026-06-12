@@ -3,16 +3,14 @@ import os
 import time
 from matplotlib.animation import FuncAnimation
 import matplotlib.pyplot as plt
-
+import tkinter as tk
 
 os.system("cls")
-
 
 def get_packets(PATH=r"C:\Users\varun\Desktop\flight_software\telemetry_store.jsonl"):
     with open(PATH, "r") as f:
         for line in f:
             yield json.loads(line)
-
 
 def standard_log_run():
     for packet in get_packets():
@@ -69,9 +67,6 @@ def detect_flight_phases(packets):
     phases["BOOST_START"] = boost_start
 
     return phases
-
-type = "comparison"
-#graphing animation code
 
 def graph_drawing(generator,comparison=False):
     # initial data
@@ -328,8 +323,6 @@ def error_graphing(error_alti,error_vel):
     fig_e.show()
     return fig_e,ax_e,graph_alti_error,graph_vel_error
 
-   
-    
 def mission_summary(packets, phases):
     max_altitude = max(p["altitude"] for p in packets)
     max_velocity = max(p["velocity"] for p in packets)
@@ -353,13 +346,83 @@ def mission_summary(packets, phases):
         f"T+{phases['LANDING']:.1f} Landing"
     )
 
-if type != "comparison":
-    fig,ax,anim,grapha,graphv,cursor_alt,cursor_vel,hud,summary_box = graph_drawing(packets_prac)
-    enable_interaction(fig,ax,packets_prac,grapha,graphv)
-else:
-    fig,ax,anim,grapha,graphv,cursor_alt,cursor_vel,hud,summary_box = graph_drawing(packets_prac, comparison=True)
+def run_normal_mode():
+    global cursor_alt,cursor_vel,hud,summary_box
+    fig,ax,anim,grapha,graphv,cursor_alt,cursor_vel,hud,summary_box = graph_drawing(
+        packets_prac
+    )
+
+    enable_interaction(
+        fig,
+        ax,
+        packets_prac,
+        grapha,
+        graphv
+    )
+
+    plt.show()
+
+def run_comparison_mode():
+    global cursor_alt,cursor_vel,hud,summary_box
+    fig,ax,anim,grapha,graphv,cursor_alt,cursor_vel,hud,summary_box = graph_drawing(packets_prac,comparison=True)
     sim_graphing,graph_alti_sims,graph_vel_sims = simulated_graphing(fig,ax,anim,simulated_packets)
     enable_interaction(fig,ax,simulated_packets,graph_alti_sims,graph_vel_sims)
+    plt.show()
+
+def launch():
+    selected_mode = mode_var.get()
+
+    root.destroy()
+
+    if selected_mode == "normal":
+        run_normal_mode()
+
+    else:
+        run_comparison_mode()
 
 
-plt.show()
+root = tk.Tk()
+
+root.title("Flight Telemetry System")
+
+root.geometry("350x220")
+
+root.resizable(False,False)
+
+title = tk.Label(
+    root,
+    text="Flight Telemetry System",
+    font=("Arial",14,"bold")
+)
+
+title.pack(pady=15)
+
+mode_var = tk.StringVar(value="normal")
+
+tk.Label(
+    root,
+    text="Select Mode:"
+).pack()
+
+tk.Radiobutton(
+    root,
+    text="Normal Telemetry",
+    variable=mode_var,
+    value="normal"
+).pack()
+
+tk.Radiobutton(
+    root,
+    text="Comparison Analysis",
+    variable=mode_var,
+    value="comparison"
+).pack()
+
+tk.Button(
+    root,
+    text="Launch",
+    command=launch,
+    width=15
+).pack(pady=20)
+
+root.mainloop()

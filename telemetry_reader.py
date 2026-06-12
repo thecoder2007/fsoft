@@ -70,7 +70,7 @@ def detect_flight_phases(packets):
 
     return phases
 
-type = "other"
+type = "comparison"
 #graphing animation code
 
 def graph_drawing(generator,comparison=False):
@@ -224,6 +224,8 @@ def simulated_graphing(fig,ax,anim,simulated_packets):
             ax[1].set_ylim(min(velocity),max(velocity)+10)
         except StopIteration:
             print("simulated telemetry stream ended")
+            fige,axe,graphae,graphve = error_graphing(*analysis_engine(packets_prac,simulated_packets)[1:])
+            fige.show()
             anim.event_source.stop()
     anim = FuncAnimation(fig, update, frames = None,interval=500)
     return anim,graph_alti_sims,graph_vel_sims
@@ -268,8 +270,26 @@ def enable_interaction(fig,ax,packets,grapha,graphv):
     fig.canvas.mpl_connect("motion_notify_event",pick_event)
 
 def analysis_engine(practical_packets,simulated_packets):
-    error_alti = [abs(p["altitude"]-s["altitude"]) for p,s in zip(practical_packets,simulated_packets)]
-    error_vel = [abs(p["velocity"]-s["velocity"]) for p,s in zip(practical_packets,simulated_packets)]
+    error_alti = [
+    (
+        abs(p["altitude"] - s["altitude"])
+        / abs(s["altitude"])
+        * 100
+    )
+    if s["altitude"] != 0
+    else 0
+    for p,s in zip(practical_packets, simulated_packets)
+]
+    error_vel = [
+    (
+        abs(p["velocity"] - s["velocity"])
+        / abs(s["velocity"])
+        * 100
+    )
+    if s["velocity"] != 0 and p["velocity"] != 0
+    else 0
+    for p,s in zip(practical_packets, simulated_packets)
+]
     #for mission analysis stuff required
     max_practical_altitude = max(p["altitude"] for p in practical_packets)
     max_simulated_altitude = max(s["altitude"] for s in simulated_packets)
@@ -293,6 +313,22 @@ def analysis_engine(practical_packets,simulated_packets):
         f"Error: {practical_packets[-1]['time'] - simulated_packets[-1]['time']:.2f} s",
         error_alti,error_vel    
     )
+
+def error_graphing(error_alti,error_vel):
+    #print("diagnostic print line")
+    fig_e,ax_e = plt.subplots(1,2)
+    ax_e[0].set_title("Altitude Error vs Time")
+    ax_e[1].set_title("Velocity Error vs Time")
+    ax_e[0].set_ylabel("Altitude Error (m)")
+    ax_e[1].set_ylabel("Velocity Error (m/s)")
+    fig_e.supxlabel("Time (s)")
+    timeaxis = [p["time"] for p in packets_prac]    
+    graph_alti_error = ax_e[0].plot(timeaxis,error_alti,color='purple')[0]
+    graph_vel_error = ax_e[1].plot(timeaxis,error_vel,color='brown')[0]
+    fig_e.show()
+    return fig_e,ax_e,graph_alti_error,graph_vel_error
+
+   
     
 def mission_summary(packets, phases):
     max_altitude = max(p["altitude"] for p in packets)
